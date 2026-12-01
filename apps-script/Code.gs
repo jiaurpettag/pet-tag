@@ -6,7 +6,8 @@
  * looks up the pet owner's private email in owners/{uid}, sends one email, and marks the
  * message `notified` so it is never sent twice. Nothing else from the request is trusted.
  *
- * Offline SMS relay: the back of each tag has an SMSTO QR that texts "PT-XXXXXX FOUND" to the company SIM.
+ * Offline SMS relay: the back of each tag prints the company number and the tag code; the finder texts the code
+ * (or calls; the relay phone rejects the call and texts back asking for the code) to the company SIM.
  * An Android phone with that SIM runs the "SMS to URL Forwarder" app, which POSTs each SMS here as
  * {"from","text","sentStamp"} to this URL + "?key=<SMS_KEY>". The script finds the tag, saves the SMS in the
  * owner's inbox, and emails the owner. The owner's phone number is never stored or shown anywhere.
@@ -18,6 +19,8 @@ const SITE_URL = 'https://jiaurpettag.github.io/pet-tag/';
 const MAX_AGE_MS = 15 * 60 * 1000; // only alert for messages saved in the last 15 minutes
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/';
 
+// The live Web app URL (same as NOTIFY_URL in firebase-config.js). Editing a deployment to a new version keeps it.
+const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzDvTQMHIbhBFOL242jeQmMxM5l7VKN3biM1XD2hOmgdtj6xozRiH6AWpsqYh2efg-V/exec';
 const SMS_TAG_RE = /PT[-\s]?([2-9A-HJKMNP-Z]{6})/;
 const SMS_PER_HOUR = 5; // per sender number, so one phone cannot flood an owner
 
@@ -94,7 +97,7 @@ function sendAlert(to, m) {
     ['পোষা প্রাণী', pet + ' (' + (m.tagId || '') + ')'],
     ['যিনি পেয়েছেন', m.finderName || 'নাম দেননি'],
     ['তার ফোন', m.finderPhone || 'দেননি'],
-    ['যেভাবে এসেছে', m.via === 'sms' ? 'ট্যাগের পেছনের QR থেকে SMS (নেট ছাড়া)' : 'ওয়েব পেজের ফর্ম'],
+    ['যেভাবে এসেছে', m.via === 'sms' ? 'SMS/কল থেকে (নেট ছাড়া)' : 'ওয়েব পেজের ফর্ম'],
     ['জায়গা', m.location || 'লেখেননি'],
     ['মেসেজ', m.message || ''],
   ];
@@ -169,5 +172,15 @@ function setupSms() {
   const props = PropertiesService.getScriptProperties();
   let key = props.getProperty('SMS_KEY');
   if (!key) { key = Utilities.getUuid().replace(/-/g, ''); props.setProperty('SMS_KEY', key); }
-  Logger.log('SMS phone link (paste into the app): ' + ScriptApp.getService().getUrl() + '?key=' + key);
+  // Run from the editor, getUrl() gives the owner-only test URL (/dev, with a different ID); the phone needs the live /exec URL.
+  const got = String(ScriptApp.getService().getUrl() || '');
+  const url = /\/exec$/.test(got) ? got : WEBAPP_URL;
+  Logger.log('SMS phone link (paste into the app): ' + url + '?key=' + key);
+  Logger.log('If this link does not end in /exec?key=..., use the Web app URL from Deploy > Manage deployments and add ?key=' + key);
+}
+
+/** Run this if the key was ever shown to anyone (e.g. in a screenshot). The old phone link stops working. */
+function newSmsKey() {
+  PropertiesService.getScriptProperties().deleteProperty('SMS_KEY');
+  setupSms();
 }
