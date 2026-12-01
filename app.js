@@ -9,7 +9,7 @@ const { firebaseConfig, SITE_URL } = cfg;
 const NOTIFY_URL = cfg.NOTIFY_URL || "";
 
 // Tag ID scheme: "PT-" + 6 chars from a 31-letter alphabet without 0/O/1/I/L (31^6 ≈ 887 million IDs).
-// The same ID will later go into an offline SMSTO QR ("PT-XXXXXX found") sent to a company number.
+// The same ID is printed on the back of the tag; a finder without internet texts it to the company relay number.
 const ALPHA = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const ID_RE = /^PT-[2-9A-HJKMNP-Z]{6}$/;
 
@@ -234,7 +234,7 @@ function ownerView() {
         const map = safeMap(m.mapUrl);
         return el("div", { class: "msg" + (m.read ? "" : " unread") },
           el("strong", {}, (m.petName || m.tagId) + " · " + (m.finderName || "নাম দেননি")),
-          m.via === "sms" ? el("span", { class: "muted" }, "ট্যাগের পেছনের QR থেকে SMS এসেছে। নিচের নম্বরে ফোন বা SMS করুন।") : null,
+          m.via === "sms" ? el("span", { class: "muted" }, "নেট ছাড়া SMS/কল থেকে এসেছে। নিচের নম্বরে ফোন বা SMS করুন।") : null,
           el("span", { class: "muted" }, fmt(m.createdAt)),
           el("span", {}, m.message || ""),
           m.location ? el("span", {}, "জায়গা: " + m.location) : null,
@@ -360,7 +360,7 @@ function showQr(box, p) {
     el("h2", {}, (p.name || "") + " এর ট্যাগ QR"),
     el("div", { class: "qrbox" }, img, el("span", { class: "id" }, p.id)),
     el("p", { class: "muted", style: "overflow-wrap:anywhere" }, link),
-    el("a", { href: "tag.html?t=" + p.id, target: "_blank", rel: "noopener" }, "🖨️ গোল ট্যাগের প্রিন্ট ডিজাইন (সামনে ওয়েব QR, পেছনে নেট ছাড়া SMS QR)"),
+    el("a", { href: "tag.html?t=" + p.id, target: "_blank", rel: "noopener" }, "🖨️ গোল ট্যাগের প্রিন্ট ডিজাইন (সামনে ওয়েব QR, পেছনে কল/SMS নম্বর আর কোড)"),
     el("p", { class: "muted" }, "শুধু QR লাগলে ছবিটি লম্বা চেপে বা রাইট-ক্লিক করে সেভ করুন। ট্যাগে QR অন্তত ১.২ সেমি চওড়া রাখুন।"),
     el("button", { class: "ghost small", style: "align-self:flex-start", onclick: () => box.replaceChildren() }, "বন্ধ করুন")));
 }

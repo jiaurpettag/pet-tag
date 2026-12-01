@@ -6,7 +6,8 @@
  * looks up the pet owner's private email in owners/{uid}, sends one email, and marks the
  * message `notified` so it is never sent twice. Nothing else from the request is trusted.
  *
- * Offline SMS relay: the back of each tag has an SMSTO QR that texts "PT-XXXXXX FOUND" to the company SIM.
+ * Offline SMS relay: the back of each tag prints the company number and the tag code; the finder texts the code
+ * (or calls; the relay phone rejects the call and texts back asking for the code) to the company SIM.
  * An Android phone with that SIM runs the "SMS to URL Forwarder" app, which POSTs each SMS here as
  * {"from","text","sentStamp"} to this URL + "?key=<SMS_KEY>". The script finds the tag, saves the SMS in the
  * owner's inbox, and emails the owner. The owner's phone number is never stored or shown anywhere.
@@ -96,7 +97,7 @@ function sendAlert(to, m) {
     ['পোষা প্রাণী', pet + ' (' + (m.tagId || '') + ')'],
     ['যিনি পেয়েছেন', m.finderName || 'নাম দেননি'],
     ['তার ফোন', m.finderPhone || 'দেননি'],
-    ['যেভাবে এসেছে', m.via === 'sms' ? 'ট্যাগের পেছনের QR থেকে SMS (নেট ছাড়া)' : 'ওয়েব পেজের ফর্ম'],
+    ['যেভাবে এসেছে', m.via === 'sms' ? 'SMS/কল থেকে (নেট ছাড়া)' : 'ওয়েব পেজের ফর্ম'],
     ['জায়গা', m.location || 'লেখেননি'],
     ['মেসেজ', m.message || ''],
   ];

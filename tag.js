@@ -1,6 +1,7 @@
 // Printable round tag designer: tag.html?t=PT-XXXXXX (one tag) or tag.html?n=24 (a sheet of new, unclaimed tags).
-// Front: a web QR that opens the pet profile. Back: an offline SMSTO QR that sends "PT-XXXXXX FOUND"
-// to the company relay number (see apps-script/Code.gs, doPost SMS branch). Every size is in millimetres,
+// Front: a web QR that opens the pet profile. Back: no QR, just the company relay number and the tag code in
+// plain text, so a finder without internet can call (auto-rejected, the relay phone texts back asking for the
+// code) or SMS the code to the number (see apps-script/Code.gs, doPost SMS branch). Every size is in millimetres,
 // so printing at 100% (or "Save as PDF") gives the real tag size for the print shop.
 import * as cfg from "./firebase-config.js";
 
@@ -11,8 +12,9 @@ const ALPHA = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const TEXT = {
   frontTop: "ট্যাপ/স্ক্যান করে সাহায্য করুন",
   frontBottom: "Powered by " + BRAND,
-  backTop: "ইন্টারনেট লাগবে না",
-  backBottom: "শুধু মালিককে SMS যাবে",
+  backHead: "হারানো প্রাণী?",
+  backCall: "কল/SMS:",
+  backCode: "কোড:",
 };
 // Layout on a 25-unit circle (1 unit = 1 mm at 25 mm). QR side 12 units leaves a 3 mm ring for the text.
 const D = 25, C = D / 2, QR_SIDE = 12, R_TOP = 9.95, R_BOT = 11.2, FS_BN = 2.0, FS_EN = 1.7, MIN_MODULE_MM = 0.3;
@@ -29,7 +31,8 @@ let showCut = q.get("cut") !== "0";
 function newId() { const a = new Uint32Array(6); crypto.getRandomValues(a); return "PT-" + [...a].map(n => ALPHA[n % ALPHA.length]).join(""); }
 function normId(v) { v = String(v || "").toUpperCase().replace(/\s/g, ""); if (!v.startsWith("PT-")) v = "PT-" + v.replace(/^PT/, ""); return v; }
 const frontData = id => SITE_URL + "?t=" + id;
-const backData = id => "SMSTO:" + smsNumber + ":" + id + " FOUND";
+// The number as people dial it in Bangladesh: +8801939377902 -> 01939377902.
+const localNumber = smsNumber.replace(/^\+880/, "0");
 
 let ids = [];
 const t = q.get("t"), n = Math.min(60, Math.max(0, Math.floor(Number(q.get("n")) || 0)));
@@ -106,15 +109,35 @@ function side(data, top, bottom, topFs, botFs) {
   return svg;
 }
 
+// Back side: four centred lines, each shrunk only if wider than the circle allows at its height.
+function backSide(id) {
+  const svg = sv("svg", { viewBox: `0 0 ${D} ${D}`, width: size + "mm", height: size + "mm", role: "img" });
+  svg.append(sv("circle", { cx: C, cy: C, r: C, fill: "#fff" }));
+  svg.append(sv("circle", { class: "cut", cx: C, cy: C, r: C - 0.05, fill: "none", stroke: "#bbb", "stroke-width": 0.1, "stroke-dasharray": "0.6 0.4" }));
+  const lines = [
+    [TEXT.backHead, 2.7, 7.6],
+    [TEXT.backCall, 2.2, 11.2],
+    [localNumber || "নম্বর বসানো হয়নি", 3.5, 15.0],
+    [TEXT.backCode + " " + id, 2.6, 19.3],
+  ];
+  for (const [t, fs0, y] of lines) {
+    // usable width at this height: the chord of the circle minus a 1.5 mm margin each side (text spans about 0.7 fs vertically)
+    const dy = Math.max(Math.abs(y - C), Math.abs(y - 0.75 * fs0 - C));
+    const max = 2 * Math.sqrt(C * C - dy * dy) - 3;
+    const w = textWidth(t, fs0), fs = w > max ? fs0 * max / w : fs0;
+    svg.append(sv("text", { ...FONT, "font-size": fs.toFixed(3), x: C, y, "text-anchor": "middle", fill: localNumber || t !== lines[2][0] ? "#000" : "#b3412e" }, t));
+  }
+  return svg;
+}
+
 // Shrink a ring text only if it is longer than its arc allows (so long brand names still fit).
 const MAX_TOP = 25, MAX_BOT = 21;
 async function fitSizes() {
-  try { await document.fonts.load(`600 18px "Hind Siliguri"`, TEXT.frontTop + TEXT.backTop + TEXT.backBottom); } catch {}
+  try { await document.fonts.load(`600 18px "Hind Siliguri"`, TEXT.frontTop + TEXT.backHead + TEXT.backCall + TEXT.backCode); } catch {}
   const w = textWidth;
   const fit = (s, fs, max) => { const l = w(s, fs); return l > max ? fs * max / l : fs; };
   const out = {
     ft: fit(TEXT.frontTop, FS_BN, MAX_TOP), fb: fit(TEXT.frontBottom, FS_EN, MAX_BOT),
-    bt: fit(TEXT.backTop, FS_BN, MAX_TOP), bb: fit(TEXT.backBottom, FS_BN, MAX_BOT),
   };
   return out;
 }
@@ -142,7 +165,6 @@ async function render() {
   if (!ids.length) return pickView();
   const fs = await fitSizes();
   const fMods = qrMatrix(frontData(ids[0])).length;
-  const bMods = smsNumber ? qrMatrix(backData(ids[0])).length : 0;
   const mm = mods => QR_SIDE * size / D / mods;
   const stat = (label, mods) => {
     const v = mm(mods), ok = v >= MIN_MODULE_MM;
@@ -153,20 +175,20 @@ async function render() {
   const cut = el("input", { type: "checkbox", checked: showCut, onchange: e => { showCut = e.target.checked; sheet.classList.toggle("nocut", !showCut); } });
   const big = el("div", { class: "big" },
     el("figure", {}, side(frontData(ids[0]), TEXT.frontTop, TEXT.frontBottom, fs.ft, fs.fb), el("figcaption", { class: "muted" }, "সামনে: ওয়েব পেজ")),
-    el("figure", {}, side(smsNumber ? backData(ids[0]) : "", TEXT.backTop, TEXT.backBottom, fs.bt, fs.bb), el("figcaption", { class: "muted" }, "পেছনে: নেট ছাড়া SMS")));
+    el("figure", {}, backSide(ids[0]), el("figcaption", { class: "muted" }, "পেছনে: নেট ছাড়া কল/SMS")));
   app.replaceChildren(el("div", { class: "card" },
     el("h1", {}, ids.length === 1 ? "ট্যাগ " + ids[0] : bn(ids.length) + "টি নতুন ট্যাগ"),
     big,
-    smsSample ? el("p", { class: "err" }, "পেছনের QR এ নমুনা নম্বর " + smsNumber + " আছে। আসল কোম্পানি নম্বর বসানোর আগে ছাপাবেন না।") : null,
-    !smsNumber ? el("p", { class: "err" }, "পেছনের SMS QR এর জন্য কোম্পানির নম্বর এখনো বসানো হয়নি (firebase-config.js → SMS_NUMBER)।") : null,
+    smsSample ? el("p", { class: "err" }, "পেছনে নমুনা নম্বর " + localNumber + " আছে। আসল কোম্পানি নম্বর বসানোর আগে ছাপাবেন না।") : null,
+    !smsNumber ? el("p", { class: "err" }, "পেছনের জন্য কোম্পানির নম্বর এখনো বসানো হয়নি (firebase-config.js → SMS_NUMBER)।") : null,
     el("div", { class: "opts" },
       el("label", {}, "ট্যাগের মাপ (ব্যাস)", sizeSel),
       el("label", { class: "switch" }, cut, "কাটার দাগ (ধূসর ডট লাইন) দেখাও")),
     el("div", { class: "stats" },
       el("div", {}, "QR এর মাপ: " + bn((QR_SIDE * size / D).toFixed(1)) + " × " + bn((QR_SIDE * size / D).toFixed(1)) + " মিমি"),
-      stat("সামনের QR", fMods), smsNumber ? stat("পেছনের QR", bMods) : null,
+      stat("সামনের QR", fMods),
       el("div", { class: "muted" }, "সামনের QR এ থাকে: " + frontData(ids[0])),
-      smsNumber ? el("div", { class: "muted" }, "পেছনের QR এ থাকে: " + backData(ids[0])) : null),
+      el("div", { class: "muted" }, "পেছনে লেখা: " + TEXT.backHead + " / " + TEXT.backCall + " " + (localNumber || "?") + " / " + TEXT.backCode + " " + ids[0])),
     el("p", { class: "muted" }, "প্রিন্ট বা PDF করার সময় Scale/মাপ ১০০% রাখুন (Fit to page বন্ধ)। ছাপার পর রুলার দিয়ে ব্যাস মেপে দেখুন।"),
     el("div", { class: "row" },
       el("button", { onclick: () => print() }, "প্রিন্ট / PDF সেভ"),
@@ -176,7 +198,7 @@ async function render() {
   sheet.replaceChildren(...ids.map(id => el("div", { class: "pair" },
     el("div", { class: "sides" },
       side(frontData(id), TEXT.frontTop, TEXT.frontBottom, fs.ft, fs.fb),
-      side(smsNumber ? backData(id) : "", TEXT.backTop, TEXT.backBottom, fs.bt, fs.bb)),
+      backSide(id)),
     el("span", { class: "lbl" }, id + "  সামনে | পেছনে"))));
   document.body.dataset.ready = "1";
 }
